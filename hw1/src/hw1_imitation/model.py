@@ -8,6 +8,8 @@ from typing import Literal, TypeAlias
 import torch
 from torch import nn
 
+from einops import rearrange
+
 
 class BasePolicy(nn.Module, metaclass=abc.ABCMeta):
     """Base class for action chunking policies."""
@@ -37,7 +39,6 @@ class BasePolicy(nn.Module, metaclass=abc.ABCMeta):
 class MSEPolicy(BasePolicy):
     """Predicts action chunks with an MSE loss."""
 
-    ### TODO: IMPLEMENT MSEPolicy HERE ###
     def __init__(
         self,
         state_dim: int,
@@ -46,13 +47,23 @@ class MSEPolicy(BasePolicy):
         hidden_dims: tuple[int, ...] = (128, 128),
     ) -> None:
         super().__init__(state_dim, action_dim, chunk_size)
+        first_layer = nn.Linear(state_dim, hidden_dims[0])
+        last_layer = nn.Linear(hidden_dims[-1], action_dim * chunk_size)
+        depth = len(hidden_dims)
+        layers = [first_layer, nn.ReLU()]
+        for i in range(0, depth - 1):
+            layers.append(nn.Linear(hidden_dims[i], hidden_dims[i + 1])
+            layers.append(nn.ReLU())
+        layers.append(last_layer)
+        self.model = torch.nn.Sequential(*layers)
 
     def compute_loss(
         self,
         state: torch.Tensor,
         action_chunk: torch.Tensor,
     ) -> torch.Tensor:
-        raise NotImplementedError
+        predicted_chunk = self.sample_actions(state)
+        return ((predicted_chunk - action_chunk)**2).mean()
 
     def sample_actions(
         self,
@@ -60,7 +71,8 @@ class MSEPolicy(BasePolicy):
         *,
         num_steps: int = 10,
     ) -> torch.Tensor:
-        raise NotImplementedError
+        predicted = self.model(state)
+        return rearrange(predicted, "b (t a) -> b t a", t = self.chunk_size)
 
 
 class FlowMatchingPolicy(BasePolicy):
